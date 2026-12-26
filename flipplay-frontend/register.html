@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <title>Register - FlipPlay</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div class="card auth-box">
+        <h2>Register FlipPlay</h2>
+        <div id="status-msg" class="status-msg hidden"></div>
+        <form id="register-form">
+            <label>Nama</label>
+            <input type="text" name="name" required>
+            <span class="error-text" id="error-name"></span>
+
+            <label>Email</label>
+            <input type="email" name="email" required>
+            <span class="error-text" id="error-email"></span>
+
+            <label>Password</label>
+            <input type="password" name="password" required>
+            <span class="error-text" id="error-password"></span>
+
+            <label>Konfirmasi Password</label>
+            <input type="password" name="password_confirmation" required>
+
+            <button type="submit" class="btn" id="submit-btn">Daftar</button>
+        </form>
+        <p style="font-size:0.9rem; margin-top:1rem;">Sudah punya akun? <a href="login.html" style="color:#38bdf8;">Login</a></p>
+    </div>
+
+    <script src="config.js"></script>
+    <script>
+        document.getElementById('register-form').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const form = e.target;
+            const btn = document.getElementById('submit-btn');
+            const statusEl = document.getElementById('status-msg');
+
+            clearFieldErrors(form);
+            statusEl.classList.add('hidden');
+            btn.disabled = true;
+            btn.textContent = 'Mendaftar...';
+
+            try {
+                const payload = {
+                    name: form.name.value,
+                    email: form.email.value,
+                    password: form.password.value,
+                    password_confirmation: form.password_confirmation.value
+                };
+                const result = await apiFetch('/auth/register', {
+                    method: 'POST',
+                    body: JSON.stringify(payload)
+                });
+
+                alert('Registrasi berhasil! Silakan login.');
+                window.location.href = 'login.html';
+            } catch (error) {
+                if (error.status === 422) {
+                    showFieldErrors(form, error.body?.errors);
+                } else {
+                    statusEl.textContent = error.message || 'Registrasi gagal.';
+                    statusEl.classList.remove('hidden');
+                }
+            } finally {
+                btn.disabled = false;
+                btn.textContent = 'Daftar';
+            }
+        });
+    </script>
+</body>
+</html>

@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <title>Creator Studio - FlipPlay</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <nav>
+        <div><strong>FlipPlay - Creator Studio</strong></div>
+        <div>
+            <a href="index.html">Beranda</a>
+            <a href="studio.html" class="active">Creator Studio</a>
+            <button onclick="logout()">Logout</button>
+        </div>
+    </nav>
+
+    <div class="container">
+        <div class="card">
+            <h3 id="form-title">Tambah Konten Baru</h3>
+            <form id="media-form">
+                <input type="hidden" id="media-id">
+
+                <label>Judul (Title)</label>
+                <input type="text" name="title" id="title" required>
+                <span class="error-text" id="error-title"></span>
+
+                <label>Genre</label>
+                <input type="text" name="genre" id="genre" placeholder="Contoh: Action, Drama, Romance" required>
+                <span class="error-text" id="error-genre"></span>
+
+                <label>Rating</label>
+                <input type="text" name="rating" id="rating" placeholder="Contoh: 8.5 atau PG-13" required>
+                <span class="error-text" id="error-rating"></span>
+
+                <label>Aura</label>
+                <input type="text" name="aura" id="aura" placeholder="Contoh: Epic, Chill, Sad" required>
+                <span class="error-text" id="error-aura"></span>
+
+                <label>Episodes</label>
+                <input type="number" name="episodes" id="episodes" min="1" placeholder="Contoh: 12" required>
+                <span class="error-text" id="error-episodes"></span>
+
+                <label>Synopsis</label>
+                <textarea name="synopsis" id="synopsis" rows="3" placeholder="Ringkasan cerita..." required></textarea>
+                <span class="error-text" id="error-synopsis"></span>
+
+                <label>Thumbnail / Cover (Gambar)</label>
+                <input type="file" name="thumbnail" id="thumbnail" accept="image/*">
+                <span class="error-text" id="error-thumbnail"></span>
+
+                <button type="submit" class="btn" id="submit-btn">Simpan</button>
+                <button type="button" class="btn btn-secondary hidden" id="cancel-edit" onclick="resetForm()">Batal Edit</button>
+            </form>
+        </div>
+
+        <h3>Daftar Konten</h3>
+        <div id="status-message" class="status-msg">Memuat data...</div>
+        <div id="studio-list" class="grid"></div>
+    </div>
+
+    <script src="config.js"></script>
+    <script>
+        // Route Guard: hanya creator/admin yang boleh membuka halaman ini
+        (function checkAccess() {
+            const token = localStorage.getItem('token');
+            const role = localStorage.getItem('userRole');
+            if (!token || (role !== 'creator' && role !== 'admin')) {
+                alert('Akses ditolak. Halaman ini khusus Creator.');
+                window.location.href = 'login.html';
+            }
+        })();
+
+        function resetForm() {
+            const form = document.getElementById('media-form');
+            form.reset();
+            clearFieldErrors(form);
+            document.getElementById('media-id').value = '';
+            document.getElementById('form-title').textContent = 'Tambah Konten Baru';
+            document.getElementById('cancel-edit').classList.add('hidden');
+        }
+
+        function editMedia(item) {
+            document.getElementById('media-id').value = item.id;
+            document.getElementById('title').value = item.title || '';
+            document.getElementById('genre').value = item.genre || '';
+            document.getElementById('rating').value = item.rating || '';
+            document.getElementById('aura').value = item.aura || '';
+            document.getElementById('episodes').value = item.episodes || '';
+            document.getElementById('synopsis').value = item.synopsis || '';
+            document.getElementById('form-title').textContent = `Edit Konten #${item.id}`;
+            document.getElementById('cancel-edit').classList.remove('hidden');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        document.getElementById('media-form').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const form = e.target;
+            const btn = document.getElementById('submit-btn');
+            const mediaId = document.getElementById('media-id').value;
+
+            clearFieldErrors(form);
+            btn.disabled = true;
+            btn.textContent = 'Menyimpan...';
+
+            try {
+                const formData = new FormData(form);
+                if (mediaId) {
+                    // Method spoofing PATCH agar file FormData terbaca oleh Laravel
+                    formData.append('_method', 'PATCH');
+                    await apiFetch(`/creator-studio/media/${mediaId}`, { method: 'POST', body: formData });
+                } else {
+                    await apiFetch('/creator-studio/media', { method: 'POST', body: formData });
+                }
+                resetForm();
+                loadStudioMedia();
+            } catch (error) {
+                if (error.status === 422) {
+                    showFieldErrors(form, error.body?.errors);
+                    const allErrors = Object.values(error.body?.errors || {}).flat().join('\n');
+                    alert(`Validasi gagal:\n${allErrors}`);
+                } else if (error.status === 403) {
+                    alert('403 Forbidden: Kamu tidak punya akses creator.');
+                } else {
+                    alert(`Gagal menyimpan: ${error.message}`);
+                }
+            } finally {
+                btn.disabled = false;
+                btn.textContent = 'Simpan';
+            }
+        });
+
+        async function deleteMedia(id) {
+            if (!confirm('Yakin ingin menghapus konten ini?')) return;
+            try {
+                await apiFetch(`/creator-studio/media/${id}`, { method: 'DELETE' });
+                loadStudioMedia();
+            } catch (error) {
+                if (error.status === 403) {
+                    alert('403 Forbidden: Kamu tidak punya izin menghapus konten ini.');
+                } else {
+                    alert(`Gagal menghapus: ${error.message}`);
+                }
+            }
+        }
+
+        async function loadStudioMedia() {
+            const listEl = document.getElementById('studio-list');
+            const statusEl = document.getElementById('status-message');
+            statusEl.textContent = 'Memuat data...';
+            statusEl.classList.remove('hidden');
+
+            try {
+                const result = await apiFetch('/media');
+                const items = result.data || result;
+                statusEl.classList.add('hidden');
+
+                listEl.innerHTML = items.map(item => `
+                    <div class="media-card">
+                        <img src="${item.thumbnail_url || item.file_url || 'https://via.placeholder.com/300x150?text=FlipPlay'}" alt="${item.title}">
+                        <div class="media-card-body">
+                            <h3>${item.title}</h3>
+                            <p>${item.synopsis || ''}</p>
+                            <small style="color:#38bdf8;">${item.genre || ''} • ${item.episodes || 0} Eps • ⭐ ${item.rating || '-'}</small>
+                            <div>
+                                <button class="btn btn-secondary" onclick='editMedia(${JSON.stringify(item)})'>Edit</button>
+                                <button class="btn btn-danger" onclick="deleteMedia(${item.id})">Hapus</button>
+                            </div>
+                        </div>
+                    </div>
+                `).join('');
+            } catch (error) {
+                statusEl.textContent = `Gagal memuat data: ${error.message}`;
+            }
+        }
+
+        loadStudioMedia();
+    </script>
+</body>
+</html>

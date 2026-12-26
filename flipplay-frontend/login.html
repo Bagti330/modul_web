@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <title>Login - FlipPlay</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div class="card auth-box">
+        <h2>Login FlipPlay</h2>
+        <div id="status-msg" class="status-msg hidden"></div>
+        <form id="login-form">
+            <label>Email</label>
+            <input type="email" name="email" required>
+            <span class="error-text" id="error-email"></span>
+
+            <label>Password</label>
+            <input type="password" name="password" required>
+            <span class="error-text" id="error-password"></span>
+
+            <button type="submit" class="btn" id="submit-btn">Login</button>
+        </form>
+        <p style="font-size:0.9rem; margin-top:1rem;">Belum punya akun? <a href="register.html" style="color:#38bdf8;">Register</a></p>
+    </div>
+
+    <script src="config.js"></script>
+    <script>
+        document.getElementById('login-form').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const form = e.target;
+            const btn = document.getElementById('submit-btn');
+            const statusEl = document.getElementById('status-msg');
+
+            clearFieldErrors(form);
+            statusEl.classList.add('hidden');
+            btn.disabled = true;
+            btn.textContent = 'Memproses...';
+
+            try {
+                const payload = {
+                    email: form.email.value,
+                    password: form.password.value
+                };
+                const result = await apiFetch('/auth/login', {
+                    method: 'POST',
+                    body: JSON.stringify(payload)
+                });
+
+                // Simpan token & role (respons langsung di root JSON)
+                localStorage.setItem('token', result.token);
+                localStorage.setItem('userRole', result.user.role);
+                localStorage.setItem('userName', result.user.name);
+                localStorage.setItem('userId', result.user.id);
+
+                window.location.href = 'index.html';
+            } catch (error) {
+                if (error.status === 422) {
+                    showFieldErrors(form, error.body?.errors);
+                } else {
+                    statusEl.textContent = error.message || 'Login gagal.';
+                    statusEl.classList.remove('hidden');
+                }
+            } finally {
+                btn.disabled = false;
+                btn.textContent = 'Login';
+            }
+        });
+    </script>
+</body>
+</html>

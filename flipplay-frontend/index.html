@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>FlipPlay - Katalog Media</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <nav>
+        <div class="brand">FlipPlay</div>
+        <div class="nav-links">
+            <a href="index.html" class="active">Beranda</a>
+            <a href="collection.html" id="collection-menu" class="hidden">Koleksi Saya</a>
+            <a href="studio.html" id="creator-studio-menu" class="hidden">Creator Studio</a>
+            <a href="login.html" id="login-link">Login</a>
+            <button id="logout-btn" class="hidden" onclick="logout()">Logout</button>
+        </div>
+    </nav>
+
+    <div class="container">
+        <section class="hero">
+            <div>
+                <h1 id="hero-title">Temukan Tayangan Favoritmu</h1>
+                <p>Jelajahi katalog anime & media pilihan, simpan ke Koleksi Saya agar mudah ditonton kembali kapan saja.</p>
+            </div>
+            <div class="search-bar">
+                <span>🔍</span>
+                <input type="text" id="search-input" placeholder="Cari judul atau genre..." oninput="filterMedia()">
+            </div>
+        </section>
+
+        <div class="section-header">
+            <h2>Katalog FlipPlay</h2>
+            <span id="total-count" style="color: var(--muted); font-size: 0.88rem;"></span>
+        </div>
+
+        <div id="status-message" class="status-msg">Memuat katalog...</div>
+        <div id="media-list" class="grid"></div>
+        <div id="pagination" style="margin-top:2rem; display:flex; gap:0.75rem; justify-content:center;"></div>
+    </div>
+
+    <script src="config.js"></script>
+    <script>
+        let allMedia = [];
+        let collectionIds = new Set();
+
+        function renderNavigation() {
+            const token = localStorage.getItem('token');
+            const role = localStorage.getItem('userRole');
+            const userName = localStorage.getItem('userName');
+
+            if (token) {
+                document.getElementById('login-link').classList.add('hidden');
+                document.getElementById('logout-btn').classList.remove('hidden');
+                document.getElementById('collection-menu').classList.remove('hidden');
+                if (userName) {
+                    document.getElementById('hero-title').textContent = `Hai, ${userName}!`;
+                }
+            } else {
+                document.getElementById('login-link').classList.remove('hidden');
+                document.getElementById('logout-btn').classList.add('hidden');
+                document.getElementById('collection-menu').classList.add('hidden');
+            }
+
+            if (role === 'creator' || role === 'admin') {
+                document.getElementById('creator-studio-menu').classList.remove('hidden');
+            } else {
+                document.getElementById('creator-studio-menu').classList.add('hidden');
+            }
+        }
+
+        async function loadUserCollectionIds() {
+    const token = localStorage.getItem('token');
+    const userId = localStorage.getItem('userId');
+    if (!token || !userId) return;
+
+    try {
+        const res = await apiFetch(`/users/${userId}/collection`);
+        // Sesuai struktur UserController.php: res.data.collection
+        const items = res?.data?.collection || [];
+        collectionIds = new Set(items.map(i => Number(i.id)));
+    } catch (e) {
+        collectionIds = new Set();
+    }
+}
+
+        async function toggleCollection(mediaId, btn) {
+            const token = localStorage.getItem('token');
+            const userId = localStorage.getItem('userId');
+
+            if (!token || !userId) {
+                alert('Silakan login terlebih dahulu untuk menyimpan ke Koleksi Saya.');
+                window.location.href = 'login.html';
+                return;
+            }
+
+            const isSaved = collectionIds.has(Number(mediaId));
+            btn.disabled = true;
+
+            try {
+                if (isSaved) {
+                    await apiFetch(`/users/${userId}/collection/${mediaId}`, { method: 'DELETE' });
+                    collectionIds.delete(Number(mediaId));
+                } else {
+                    await apiFetch(`/users/${userId}/collection`, {
+                        method: 'POST',
+                        body: JSON.stringify({ media_id: mediaId })
+                    });
+                    collectionIds.add(Number(mediaId));
+                }
+                renderMediaCards(allMedia);
+            } catch (error) {
+                alert(`Gagal memperbarui koleksi: ${error.message}`);
+            } finally {
+                btn.disabled = false;
+            }
+        }
+
+        function renderMediaCards(items) {
+            const listEl = document.getElementById('media-list');
+            document.getElementById('total-count').textContent = `${items.length} konten`;
+
+            if (!items.length) {
+                listEl.innerHTML = '<div class="empty-state" style="grid-column: 1 / -1;">Konten tidak ditemukan.</div>';
+                return;
+            }
+
+            listEl.innerHTML = items.map(item => {
+                const isSaved = collectionIds.has(Number(item.id));
+                return `
+                    <div class="media-card">
+                        <div class="media-thumb">
+                            <img src="${item.thumbnail_url || item.file_url || 'https://via.placeholder.com/400x220?text=FlipPlay'}" alt="${item.title}">
+                            ${item.aura ? `<span class="badge-aura">${item.aura}</span>` : ''}
+                            ${item.rating ? `<span class="badge-rating">⭐ ${item.rating}</span>` : ''}
+                        </div>
+                        <div class="media-card-body">
+                            <h3>${item.title}</h3>
+                            <div class="media-meta">${item.genre || 'Umum'} • ${item.episodes || 0} Eps</div>
+                            <p>${item.synopsis || item.description || 'Belum ada sinopsis.'}</p>
+                            <button class="btn btn-full ${isSaved ? 'btn-saved' : 'btn-secondary'}" onclick="toggleCollection(${item.id}, this)">
+                                ${isSaved ? '✓ Tersimpan di Koleksi' : '+ Simpan ke Koleksi'}
+                            </button>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function filterMedia() {
+            const q = document.getElementById('search-input').value.toLowerCase().trim();
+            const filtered = allMedia.filter(item =>
+                (item.title || '').toLowerCase().includes(q) ||
+                (item.genre || '').toLowerCase().includes(q) ||
+                (item.aura || '').toLowerCase().includes(q)
+            );
+            renderMediaCards(filtered);
+        }
+
+        async function getMedia(page = 1) {
+            const statusEl = document.getElementById('status-message');
+            statusEl.textContent = 'Memuat katalog...';
+            statusEl.classList.remove('hidden');
+
+            try {
+                await loadUserCollectionIds();
+                const result = await apiFetch(`/media?page=${page}`);
+                allMedia = result.data || result || [];
+                statusEl.classList.add('hidden');
+                renderMediaCards(allMedia);
+                if (result.meta) renderPagination(result.meta);
+            } catch (error) {
+                statusEl.textContent = `Gagal memuat data: ${error.message}`;
+            }
+        }
+
+        function renderPagination(meta) {
+            const el = document.getElementById('pagination');
+            el.innerHTML = '';
+            if (meta.current_page > 1) {
+                const prev = document.createElement('button');
+                prev.className = 'btn btn-secondary';
+                prev.textContent = '← Sebelumnya';
+                prev.onclick = () => getMedia(meta.current_page - 1);
+                el.appendChild(prev);
+            }
+            if (meta.current_page < meta.last_page) {
+                const next = document.createElement('button');
+                next.className = 'btn btn-secondary';
+                next.textContent = 'Berikutnya →';
+                next.onclick = () => getMedia(meta.current_page + 1);
+                el.appendChild(next);
+            }
+        }
+
+        renderNavigation();
+        getMedia();
+    </script>
+</body>
+</html>

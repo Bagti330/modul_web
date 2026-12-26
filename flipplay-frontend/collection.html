@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Koleksi Saya - FlipPlay</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <nav>
+        <div class="brand">FlipPlay</div>
+        <div class="nav-links">
+            <a href="index.html">Beranda</a>
+            <a href="collection.html" class="active">Koleksi Saya</a>
+            <a href="studio.html" id="creator-studio-menu" class="hidden">Creator Studio</a>
+            <button onclick="logout()">Logout</button>
+        </div>
+    </nav>
+
+    <div class="container">
+        <div class="section-header">
+            <h2>Koleksi Saya</h2>
+            <span id="collection-count" style="color: var(--muted); font-size: 0.9rem;"></span>
+        </div>
+
+        <div id="status-message" class="status-msg">Memuat koleksi...</div>
+        <div id="collection-list" class="grid"></div>
+    </div>
+
+    <script src="config.js"></script>
+    <script>
+        (function checkAuth() {
+            const token = localStorage.getItem('token');
+            const role = localStorage.getItem('userRole');
+            if (!token) {
+                alert('Silakan login untuk melihat Koleksi Saya.');
+                window.location.href = 'login.html';
+                return;
+            }
+            if (role === 'creator' || role === 'admin') {
+                document.getElementById('creator-studio-menu').classList.remove('hidden');
+            }
+        })();
+
+        async function loadCollection() {
+            const userId = localStorage.getItem('userId');
+            const listEl = document.getElementById('collection-list');
+            const statusEl = document.getElementById('status-message');
+            const countEl = document.getElementById('collection-count');
+
+            if (!userId) {
+                statusEl.textContent = 'ID user tidak ditemukan. Silakan logout lalu login ulang.';
+                return;
+            }
+
+            statusEl.textContent = 'Memuat koleksi...';
+            statusEl.classList.remove('hidden');
+
+            try {
+                const result = await apiFetch(`/users/${userId}/collection`);
+                // Sesuai struktur UserController.php: result.data.collection
+                const items = result?.data?.collection || [];
+
+                statusEl.classList.add('hidden');
+                countEl.textContent = `${items.length} tersimpan`;
+
+                if (!items.length) {
+                    listEl.innerHTML = `
+                        <div class="empty-state" style="grid-column: 1 / -1;">
+                            <p style="margin-bottom: 1rem;">Koleksi kamu masih kosong.</p>
+                            <a href="index.html" class="btn">Jelajahi Katalog</a>
+                        </div>
+                    `;
+                    return;
+                }
+
+                listEl.innerHTML = items.map(item => `
+                    <div class="media-card">
+                        <div class="media-thumb">
+                            <img src="${item.thumbnail_url || item.file_url || 'https://via.placeholder.com/400x220?text=FlipPlay'}" alt="${item.title}">
+                            ${item.aura ? `<span class="badge-aura">${item.aura}</span>` : ''}
+                            ${item.rating ? `<span class="badge-rating">⭐ ${item.rating}</span>` : ''}
+                        </div>
+                        <div class="media-card-body">
+                            <h3>${item.title}</h3>
+                            <div class="media-meta">${item.genre || 'Umum'} • ${item.episodes || 0} Eps</div>
+                            <p>${item.synopsis || item.description || 'Belum ada sinopsis.'}</p>
+                            <button class="btn btn-danger btn-full" onclick="removeFromCollection(${item.id})">
+                                Hapus dari Koleksi
+                            </button>
+                        </div>
+                    </div>
+                `).join('');
+            } catch (error) {
+                statusEl.textContent = `Gagal memuat koleksi: ${error.message}`;
+            }
+        }
+
+        async function removeFromCollection(mediaId) {
+            if (!confirm('Hapus konten ini dari Koleksi Saya?')) return;
+            const userId = localStorage.getItem('userId');
+            try {
+                await apiFetch(`/users/${userId}/collection/${mediaId}`, { method: 'DELETE' });
+                loadCollection();
+            } catch (error) {
+                alert(`Gagal menghapus: ${error.message}`);
+            }
+        }
+
+        loadCollection();
+    </script>
+</body>
+</html>
